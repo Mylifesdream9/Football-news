@@ -1,0 +1,97 @@
+# ==============================================================================
+# نشر خبر كرة قدم — GitHub Actions
+#
+# كيفية الاستخدام:
+#   1) ضع هذا الملف في مستودعك تحت المسار: .github/workflows/publish-news.yml
+#   2) أضف مفتاح Google AI Studio في:
+#      Settings → Secrets and variables → Actions → New repository secret
+#      الاسم بالضبط: LLM_API_KEY
+#   3) من تبويب Actions → "نشر خبر كرة قدم" → Run workflow
+#      والصق نص المصدر الموثوق، وأضف رابط صورة إن توفر (اختياري)،
+#      واختر dry_run=false للنشر الفعلي.
+#
+# ملاحظات:
+#   - LLM_MODEL سلسلة موديلات مفصولة بفواصل: يجربها السكربت بالترتيب،
+#     فإذا واجه موديلًا محمّلًا زائدًا (503) انتقل تلقائيًا للتالي.
+#   - إذا لم تُدخل رابط صورة، سيُنشر الخبر بمسار images/news-<id>.jpg
+#     ويبقى عليك إضافة الصورة يدويًا لاحقًا.
+# ==============================================================================
+name: نشر خبر كرة قدم
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_text:
+        description: "نص المصدر الموثوق للخبر — سطر واحد بدون فواصل أسطر"
+        required: true
+        type: string
+      image_url:
+        description: "رابط صورة الخبر (اختياري) — تُحفظ تلقائيًا باسم images/news-<id>.jpg"
+        required: false
+        type: string
+      dry_run:
+        description: "وضع المعاينة فقط دون تعديل الملفات أو النشر (true أو false)"
+        required: true
+        default: "true"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-news
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: سحب المستودع
+        uses: actions/checkout@v4
+
+      - name: تجهيز Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: تشغيل سكربت النشر (يحدّث news.json و sitemap.xml)
+        env:
+          SOURCE_TEXT: ${{ inputs.source_text }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          # سلسلة موديلات: يجرّبها السكربت بالترتيب عند ضغط/تعطل أحد الموديلات (503)
+          LLM_MODEL: "gemini-3.1-flash-lite,gemini-3-flash,gemini-2.5-flash,gemini-2.5-flash-lite"
+          DRY_RUN: ${{ inputs.dry_run }}
+          AUTO_GIT_PUSH: "false"  # الرفع يتم في خطوة لاحقة بعد تنزيل الصورة إن وُجدت
+        run: |
+          git config user.name "news-bot"
+          git config user.email "news-bot@users.noreply.github.com"
+          python publish_news.py "$SOURCE_TEXT"
+
+      - name: تنزيل صورة الخبر (اختياري)
+        if: inputs.image_url != '' && inputs.dry_run == 'false'
+        env:
+          IMAGE_URL: ${{ inputs.image_url }}
+        run: |
+          NEWS_ID=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['id'])")
+          mkdir -p images
+          curl -fL --retry 3 -sS -o "images/news-${NEWS_ID}.jpg" "$IMAGE_URL"
+          [ -s "images/news-${NEWS_ID}.jpg" ] || { echo "❌ فشل تنزيل الصورة أو الملف فارغ"; exit 1; }
+          ls -la "images/news-${NEWS_ID}.jpg"
+
+      - name: حفظ ونشر التعديلات
+        if: inputs.dry_run == 'false'
+        run: |
+          NEWS_ID=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['id'])")
+          TITLE=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['title'][:50])")
+          printf 'Add news #%s: %s' "$NEWS_ID" "$TITLE" > /tmp/commit_msg.txt
+          git add news.json sitemap.xml images/news-"$NEWS_ID".jpg 2>/dev/null \
+            || git add news.json sitemap.xml
+          git commit -F /tmp/commit_msg.txt
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: ملخص النشر
+        if: success() && inputs.dry_run == 'false'
+        run: |
+          TITLE=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['title'])")
+          echo "✅ تم نشر الخبر بنجاح: **${TITLE}**" >> "$GITHUB_STEP_SUMMARY"
