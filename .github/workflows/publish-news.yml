@@ -1,3 +1,21 @@
+# ==============================================================================
+# نشر خبر كرة قدم — GitHub Actions
+#
+# كيفية الاستخدام:
+#   1) ضع هذا الملف في مستودعك تحت المسار: .github/workflows/publish-news.yml
+#   2) أضف مفتاح Google AI Studio في:
+#      Settings → Secrets and variables → Actions → New repository secret
+#      الاسم بالضبط: LLM_API_KEY
+#   3) من تبويب Actions → "نشر خبر كرة قدم" → Run workflow
+#      والصق نص المصدر الموثوق، وأضف رابط صورة إن توفر (اختياري)،
+#      واختر dry_run=false للنشر الفعلي.
+#
+# ملاحظات:
+#   - LLM_MODEL سلسلة موديلات مفصولة بفواصل: يجربها السكربت بالترتيب،
+#     فإذا واجه موديلًا محمّلًا زائدًا (503) انتقل تلقائيًا للتالي.
+#   - إذا لم تُدخل رابط صورة، سيُنشر الخبر بمسار images/news-<id>.jpg
+#     ويبقى عليك إضافة الصورة يدويًا لاحقًا.
+# ==============================================================================
 name: نشر خبر كرة قدم
 
 on:
@@ -41,8 +59,10 @@ jobs:
         env:
           SOURCE_TEXT: ${{ inputs.source_text }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          # سلسلة موديلات: يجرّبها السكربت بالترتيب عند ضغط/تعطل أحد الموديلات (503)
+          LLM_MODEL: "gemini-3.1-flash-lite,gemini-3-flash,gemini-2.5-flash,gemini-2.5-flash-lite"
           DRY_RUN: ${{ inputs.dry_run }}
-          AUTO_GIT_PUSH: "false"
+          AUTO_GIT_PUSH: "false"  # الرفع يتم في خطوة لاحقة بعد تنزيل الصورة إن وُجدت
         run: |
           git config user.name "news-bot"
           git config user.email "news-bot@users.noreply.github.com"
