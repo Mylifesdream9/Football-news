@@ -367,8 +367,8 @@ def main() -> None:
 
     print(f"✅ تم تحديث news.json و sitemap.xml بنجاح للخبر رقم #{next_id}.")
 
-    if AUTO_GIT_PUSH:
         git_commit_and_push(next_id, article["title"])
+
 
 
 if __name__ == "__main__":
