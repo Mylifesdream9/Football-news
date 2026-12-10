@@ -34,34 +34,50 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() not in {"0", "false", "no", "off"}
 
 
-# اجعلها False فقط عندما تريد الكتابة الفعلية على الملفات ورفعها لـ GitHub
-# يمكن أيضًا ضبطها عبر متغيرات البيئة (مفيد لـ GitHub Actions):
-#   DRY_RUN=false        للكتابة الفعلية على الملفات
-#   AUTO_GIT_PUSH=true   لرفع التعديلات تلقائيًا بعد الكتابة
 DRY_RUN = _env_flag("DRY_RUN", True)
 AUTO_GIT_PUSH = _env_flag("AUTO_GIT_PUSH", False)
 
 # ------------------------------------------------------------------------------
-# مزود الذكاء الاصطناعي: أي واجهة متوافقة مع OpenAI Chat Completions
+# مزود الذكاء الاصطناعي والنماذج الاحتياطية (Fallback Models)
 #
-# الخيار 1 (موصى به — مجاني بدون بطاقة بنكية): Google AI Studio — Gemini
-#   احصل على المفتاح من: https://aistudio.google.com/apikey
-#
-# الخيار 2: Groq — https://console.groq.com/keys
-#   ملاحظة مهمة: موديل llama-3.3-70b-versatile أصبح متاحًا لحسابات Enterprise
-#   فقط، فلن يعمل مع المفتاح المجاني. على الحساب المجاني استخدم:
-#   openai/gpt-oss-20b أو openai/gpt-oss-120b أو llama-3.1-8b-instant
-#   مع LLM_API_URL="https://api.groq.com/openai/v1/chat/completions"
-#
-# ضع المفتاح في متغير البيئة LLM_API_KEY ولا تكتبه داخل هذا الملف أبدًا.
+# يمكنك ضبط النماذج عبر متغير البيئة LLM_MODELS مفصولة بفاصلة، مثل:
+#   LLM_MODELS="gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite"
+# أو إبقاء LLM_MODEL للبدء به كأول نموذج تلقائياً.
 # ------------------------------------------------------------------------------
 LLM_API_URL = os.environ.get(
     "LLM_API_URL",
     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
 )
-LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-flash-lite")
+LLM_MODEL = os.environ.get("LLM_MODEL", "gemini-3.1-flash-lite").strip()
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
-MAX_ATTEMPTS = 3  # إعادة محاولة تلقائية عند 429/5xx (مهمة مع حدود الحسابات المجانية)
+MAX_ATTEMPTS = int(os.environ.get("MAX_ATTEMPTS", "2"))  # محاولات لكل نموذج قبل الانتقال للبديل
+
+
+def get_model_candidates() -> list:
+    """بناء قائمة مرتبة من النماذج: الأساسي أولاً ثم النماذج الاحتياطية."""
+    env_models = os.environ.get("LLM_MODELS", "").strip()
+    candidates = []
+
+    if LLM_MODEL:
+        candidates.append(LLM_MODEL)
+
+    if env_models:
+        for m in env_models.split(","):
+            m_clean = m.strip()
+            if m_clean and m_clean not in candidates:
+                candidates.append(m_clean)
+    else:
+        # نماذج احتياطية افتراضية على Gemini في حال عدم تحديد LLM_MODELS
+        default_fallbacks = [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+        ]
+        for m in default_fallbacks:
+            if m not in candidates:
+                candidates.append(m)
+
+    return candidates
+
 
 # ==============================================================================
 # تعليمات النظام الصارمة والحازمة للنموذج
@@ -94,17 +110,9 @@ def validate_date(date_str: str) -> str:
         fail(f"صيغة التاريخ غير صحيحة: {date_str} (المطلوب YYYY-MM-DD)")
 
 
-def call_llm_strict(source_text: str) -> dict:
-    if not LLM_API_KEY:
-        fail("مفتاح LLM_API_KEY غير مضبوط في متغيرات البيئة.")
-
-    user_prompt = (
-        "حوّل المادة المصدرية التالية إلى كائن JSON وفق التعليمات الصارمة فقط:\n\n"
-        f"{source_text.strip()}"
-    )
-
+def _request_model(model_name: str, user_prompt: str) -> str:
     payload = {
-        "model": LLM_MODEL,
+        "model": model_name,
         "temperature": 0.1,
         "messages": [
             {"role": "system", "content": STRICT_SYSTEM_PROMPT},
@@ -112,7 +120,6 @@ def call_llm_strict(source_text: str) -> dict:
         ],
     }
 
-    raw_body = ""
     last_error = ""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         req = Request(
@@ -126,8 +133,7 @@ def call_llm_strict(source_text: str) -> dict:
         )
         try:
             with urlopen(req, timeout=60) as resp:
-                raw_body = resp.read().decode("utf-8")
-            break
+                return resp.read().decode("utf-8")
         except Exception as exc:
             code = getattr(exc, "code", None)
             detail = ""
@@ -140,12 +146,45 @@ def call_llm_strict(source_text: str) -> dict:
             retriable = code == 429 or (code is not None and 500 <= code < 600)
             if attempt < MAX_ATTEMPTS and retriable:
                 print(
-                    f"⚠️ المحاولة {attempt} فشلت (رمز {code}) — إعادة المحاولة بعد 20 ثانية…",
+                    f"⚠️ [{model_name}] المحاولة {attempt} فشلت (رمز {code}) — إعادة المحاولة بعد 10 ثوانٍ…",
                     file=sys.stderr,
                 )
-                time.sleep(20)
+                time.sleep(10)
                 continue
-            fail(f"تعذر الاتصال بمزود الذكاء الاصطناعي: {last_error}")
+            raise RuntimeError(last_error)
+
+    raise RuntimeError(last_error)
+
+
+def call_llm_strict(source_text: str) -> dict:
+    if not LLM_API_KEY:
+        fail("مفتاح LLM_API_KEY غير مضبوط في متغيرات البيئة.")
+
+    user_prompt = (
+        "حوّل المادة المصدرية التالية إلى كائن JSON وفق التعليمات الصارمة فقط:\n\n"
+        f"{source_text.strip()}"
+    )
+
+    models_to_try = get_model_candidates()
+    raw_body = ""
+    errors_summary = []
+
+    for idx, model_name in enumerate(models_to_try, start=1):
+        print(f"🤖 تجربة النموذج ({idx}/{len(models_to_try)}): {model_name}", file=sys.stderr)
+        try:
+            raw_body = _request_model(model_name, user_prompt)
+            print(f"✅ نجح الاتصال بالنموذج: {model_name}", file=sys.stderr)
+            break
+        except Exception as exc:
+            err_msg = f"[{model_name}] -> {exc}"
+            errors_summary.append(err_msg)
+            if idx < len(models_to_try):
+                print(
+                    f"🔄 تعذّر استخدام النموذج {model_name}، التحويل إلى النموذج الاحتياطي التالي…",
+                    file=sys.stderr,
+                )
+            else:
+                fail("تعذر الاتصال بجميع النماذج المتاحة:\n" + "\n".join(errors_summary))
 
     try:
         api_json = json.loads(raw_body)
@@ -228,8 +267,6 @@ def update_sitemap_xml(article_id: int) -> str:
     root = tree.getroot()
     new_loc = f"{BASE_URL}article.html?id={article_id}"
 
-    # نقرأ نطاق الأسماء (namespace) من الملف نفسه حتى ندعم
-    # https:// أو http:// أو ملفًا بدون نطاق أسماء إطلاقًا.
     if root.tag.startswith("{"):
         ns_uri = root.tag[1:root.tag.index("}")]
         ET.register_namespace("", ns_uri)
@@ -309,10 +346,10 @@ def main() -> None:
 
     updated_news = [article] + data["news"]
     updated_news_json = json.dumps({"news": updated_news}, ensure_ascii=False, indent=2) + "\n"
-    json.loads(updated_news_json)  # تحقق نهائي من صلاحية النص النهائي
+    json.loads(updated_news_json)
 
     updated_sitemap_xml = update_sitemap_xml(next_id)
-    ET.fromstring(updated_sitemap_xml)  # تحقق نهائي من صلاحية XML النهائي
+    ET.fromstring(updated_sitemap_xml)
 
     if DRY_RUN:
         print("🟡 وضع المعاينة (DRY_RUN = True) — لم يتم تعديل الملفات بعد.")
