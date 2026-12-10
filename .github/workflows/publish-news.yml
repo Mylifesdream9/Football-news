@@ -7,12 +7,18 @@
 #      Settings → Secrets and variables → Actions → New repository secret
 #      الاسم بالضبط: LLM_API_KEY
 #   3) من تبويب Actions → "نشر خبر كرة قدم" → Run workflow
-#      والصق نص المصدر الموثوق، وأضف رابط صورة إن توفر (اختياري)،
-#      واختر dry_run=false للنشر الفعلي.
+#      والصق نص المصدر الموثوق، وأضف رابط صورة إن توفر (اختياري).
+#      dry_run افتراضيًا false = نشر فعلي؛ اختر true فقط لو أردت معاينة بدون حفظ.
+#
+#   بعد النشر الفعلي: انتظر دقيقة إلى دقيقتين حتى يتبنى GitHub Pages المستودع
+#   (workflow باسم pages-build-deployment) ثم حدّث المتصفح لتظهر الأخبار.
 #
 # ملاحظات:
+#   - dry_run الافتراضي false (نشر فعلي). وضع true = معاينة فقط دون حفظ أي ملف،
+#     لكنه يظهر بعلامة ✅ خضراء رغم أن شيئًا لم يُنشر — لذلك يضاف تنبيه واضح في Summary.
 #   - LLM_MODEL سلسلة موديلات مفصولة بفواصل: يجربها السكربت بالترتيب،
-#     فإذا واجه موديلًا محمّلًا زائدًا (503) انتقل تلقائيًا للتالي.
+#     فإذا واجه موديلًا محمّلًا زائدًا (503) أو موقوفًا (404) انتقل تلقائيًا للتالي،
+#     ويكتشف أيضًا الموديلات المتاحة لمفتاحك من نقطة /models.
 #   - إذا لم تُدخل رابط صورة، سيُنشر الخبر بمسار images/news-<id>.jpg
 #     ويبقى عليك إضافة الصورة يدويًا لاحقًا.
 # ==============================================================================
@@ -30,10 +36,13 @@ on:
         required: false
         type: string
       dry_run:
-        description: "وضع المعاينة فقط دون تعديل الملفات أو النشر (true أو false)"
+        description: "وضع التشغيل — false = نشر فعلي (الافتراضي) | true = معاينة فقط بدون حفظ"
         required: true
-        default: "true"
-        type: string
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
   contents: write
@@ -96,3 +105,11 @@ jobs:
         run: |
           TITLE=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['title'])")
           echo "✅ تم نشر الخبر بنجاح: **${TITLE}**" >> "$GITHUB_STEP_SUMMARY"
+          echo "سيظهر على الموقع خلال دقيقة إلى دقيقتين بعد اكتمال pages-build-deployment." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: تنبيه — هذا تشغيل معاينة فقط
+        if: success() && inputs.dry_run == 'true'
+        run: |
+          echo "🟡 **هذه كانت معاينة فقط — لم يُنشر أي خبر ولم يتغير أي ملف!**" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "للنشر الفعلي: أعد التشغيل واختر **dry_run = false** من القائمة المنسدلة." >> "$GITHUB_STEP_SUMMARY"
