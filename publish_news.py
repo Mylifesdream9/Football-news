@@ -41,7 +41,7 @@ AUTO_GIT_PUSH = _env_flag("AUTO_GIT_PUSH", False)
 # مزود الذكاء الاصطناعي والنماذج الاحتياطية (Fallback Models)
 #
 # يمكنك ضبط النماذج عبر متغير البيئة LLM_MODELS مفصولة بفاصلة، مثل:
-#   LLM_MODELS="gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite"
+#   LLM_MODELS="gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3.1-flash"
 # أو إبقاء LLM_MODEL للبدء به كأول نموذج تلقائياً.
 # ------------------------------------------------------------------------------
 LLM_API_URL = os.environ.get(
@@ -67,10 +67,11 @@ def get_model_candidates() -> list:
             if m_clean and m_clean not in candidates:
                 candidates.append(m_clean)
     else:
-        # نماذج احتياطية افتراضية على Gemini في حال عدم تحديد LLM_MODELS
+        # نماذج احتياطية افتراضية محدّثة على Gemini في حال عدم تحديد LLM_MODELS
         default_fallbacks = [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash",
         ]
         for m in default_fallbacks:
             if m not in candidates:
