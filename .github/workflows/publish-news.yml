@@ -35,6 +35,12 @@ on:
         description: "رابط صورة الخبر (اختياري) — تُحفظ تلقائيًا باسم images/news-<id>.jpg"
         required: false
         type: string
+       default:
+      source_url:
+        description: "رابط المصدر الأصلي للخبر (اختياري)"
+        required: false
+        type: string
+        
       dry_run:
         description: "وضع التشغيل — false = نشر فعلي (الافتراضي) | true = معاينة فقط بدون حفظ"
         required: true
@@ -67,6 +73,7 @@ jobs:
       - name: تشغيل سكربت النشر (يحدّث news.json و sitemap.xml)
         env:
           SOURCE_TEXT: ${{ inputs.source_text }}
+          SOURCE_URL: ${{ inputs.source_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           # سلسلة موديلات: يجرّبها بالترتيب، ويكتشف تلقائيًا موديلات إضافية متاحة
           # لمفتاحك من المزود عند ضغط/إيقاف الموديلات المحددة (503/404)
