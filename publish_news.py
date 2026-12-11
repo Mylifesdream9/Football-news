@@ -388,8 +388,7 @@ def main() -> None:
     }
     next_id = (max(existing_ids) + 1) if existing_ids else 1
     today_str = datetime.now().strftime("%Y-%m-%d")
-
-        draft = call_llm_strict(source_text)
+    draft = call_llm_strict(source_text)
     content_list = [p.strip() for p in draft.get("content", []) if isinstance(p, str)]
 
     source_url = os.environ.get("SOURCE_URL", "").strip()
