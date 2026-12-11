@@ -1,0 +1,54 @@
+name: تحديث روابط المصادر للأخبار القديمة (مؤقت)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - name: سحب المستودع
+        uses: actions/checkout@v4
+
+      - name: فحص وتحديث المصادر في news.json
+        run: |
+          python -c '
+          import json
+
+          with open("news.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          keywords = ["سكاي سبورتس", "sky sports", "skysports"]
+          source_url = "https://skysports.com"
+          updated_count = 0
+
+          for article in data.get("news", []):
+              content = article.get("content", [])
+              if not content or "المصدر:" in content[-1]:
+                  continue
+              
+              full_text = (article.get("title", "") + " " + " ".join(content)).lower()
+              if any(kw in full_text for kw in keywords):
+                  content[-1] = f"{content[-1]} (المصدر: {source_url})"
+                  updated_count += 1
+                  print(f"✅ تم تحديث الخبر #{article.get(\"id\")}: {article.get(\"title\")[:40]}...")
+              else:
+                  print(f"⏭️ تم تخطي الخبر #{article.get(\"id\")} (لا يذكر سكاي سبورتس)")
+
+          with open("news.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+
+          print(f"\nالنتيجة النهائية: تم تحديث {updated_count} خبراً.")
+          '
+
+      - name: حفظ التعديلات
+        run: |
+          git config user.name "news-bot"
+          git config user.email "news-bot@https://github.com"
+          git add news.json
+          git diff --staged --quiet || git commit -m "Add verified Sky Sports source links to old articles"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
