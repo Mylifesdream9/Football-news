@@ -389,7 +389,13 @@ def main() -> None:
     next_id = (max(existing_ids) + 1) if existing_ids else 1
     today_str = datetime.now().strftime("%Y-%m-%d")
 
-    draft = call_llm_strict(source_text)
+        draft = call_llm_strict(source_text)
+    content_list = [p.strip() for p in draft.get("content", []) if isinstance(p, str)]
+
+    source_url = os.environ.get("SOURCE_URL", "").strip()
+    if source_url and content_list:
+        content_list[-1] = f"{content_list[-1]} (المصدر: {source_url})"
+
     article = {
         "id": next_id,
         "title": draft.get("title", "").strip(),
@@ -398,8 +404,9 @@ def main() -> None:
         "date": today_str,
         "featured": False,
         "excerpt": draft.get("excerpt", "").strip(),
-        "content": [p.strip() for p in draft.get("content", []) if isinstance(p, str)],
+        "content": content_list,
     }
+
 
     validate_article_object(article, existing_ids)
 
