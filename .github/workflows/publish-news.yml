@@ -19,6 +19,7 @@
 #   - LLM_MODEL سلسلة موديلات مفصولة بفواصل: يجربها السكربت بالترتيب،
 #     فإذا واجه موديلًا محمّلًا زائدًا (503) أو موقوفًا (404) انتقل تلقائيًا للتالي،
 #     ويكتشف أيضًا الموديلات المتاحة لمفتاحك من نقطة /models.
+#   - مع كل خبر يُنشر يتولد تلقائياً: صفحته الثابتة news/<id>/ + تحديث sitemap.xml و feed.xml
 #   - إذا لم تُدخل رابط صورة، سيُنشر الخبر بمسار images/news-<id>.jpg
 #     ويبقى عليك إضافة الصورة يدويًا لاحقًا.
 # ==============================================================================
@@ -69,7 +70,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: تشغيل سكربت النشر (يحدّث news.json و sitemap.xml)
+      - name: تشغيل سكربت النشر (يحدّث news.json و sitemap.xml و feed.xml وصفحة الخبر الثابتة)
         env:
           SOURCE_TEXT: ${{ inputs.source_text }}
           SOURCE_URL: ${{ inputs.source_url }}
@@ -101,8 +102,8 @@ jobs:
           NEWS_ID=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['id'])")
           TITLE=$(python -c "import json; print(json.load(open('news.json'))['news'][0]['title'][:50])")
           printf 'Add news #%s: %s' "$NEWS_ID" "$TITLE" > /tmp/commit_msg.txt
-          git add news.json sitemap.xml images/news-"$NEWS_ID".jpg 2>/dev/null \
-            || git add news.json sitemap.xml
+          git add news.json sitemap.xml feed.xml news/ images/news-"$NEWS_ID".jpg 2>/dev/null \
+            || git add news.json sitemap.xml feed.xml news/
           git commit -F /tmp/commit_msg.txt
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
