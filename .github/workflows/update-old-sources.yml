@@ -1,4 +1,4 @@
-name: تحديث روابط المصادر للأخبار القديمة (مؤقت)
+name: تحديد مصادر الأخبار وإضافة روابطها تلقائياً
 
 on:
   workflow_dispatch:
@@ -13,45 +13,119 @@ jobs:
       - name: سحب المستودع
         uses: actions/checkout@v4
 
-      - name: فحص وتحديث المصادر في news.json
+      - name: التعرف على مصدر كل خبر وإضافة رابطه
         run: |
           python - << 'EOF'
           import json
+          import re
 
           with open("news.json", "r", encoding="utf-8") as f:
               data = json.load(f)
 
-          keywords = ["سكاي سبورتس", "sky sports", "skysports"]
-          source_url = "https://skysports.com"
-          updated_count = 0
+          # عرّف هنا المصادر، روابطها، والكلمات المفتاحية الدالة عليها
+          sources_config = [
+              {
+                  "name": "سكاي سبورتس",
+                  "url": "https://skysports.com",
+                  "keywords": ["سكاي سبورتس", "سكاي سبورت", "sky sports", "skysports"],
+              },
+              {
+                  "name": "بي بي سي سبورت",
+                  "url": "https://bbc.com/sport",
+                  "keywords": ["بي بي سي", "bbc sport", "bbc"],
+              },
+              {
+                  "name": "فابريزيو رومانو / إكس",
+                  "url": "https://x.com",
+                  "keywords": ["فابريزيو رومانو", "fabrizio romano", "رومانو"],
+              },
+              {
+                  "name": "آس الإسبانية",
+                  "url": "https://as.com",
+                  "keywords": ["صحيفة آس", "آس الإسبانية", "as"],
+              },
+              {
+                  "name": "ماركا الإسبانية",
+                  "url": "https://marca.com",
+                  "keywords": ["صحيفة ماركا", "ماركا", "marca"],
+              },
+              {
+                  "name": "ليكيب الفرنسية",
+                  "url": "https://lequipe.fr",
+                  "keywords": ["ليكيب", "l'équipe", "lequipe"],
+              },
+              {
+                  "name": "فيفا",
+                  "url": "https://fifa.com",
+                  "keywords": ["فيفا", "الاتحاد الدولي لكرة القدم", "fifa"],
+              },
+          ]
 
-          for article in data.get("news", []):
+          updated_count = 0
+          unmatched_count = 0
+
+          articles = data.get("news", []) if isinstance(data, dict) else data
+
+          for article in articles:
               content = article.get("content", [])
-              if not content or "المصدر:" in content[-1]:
+              if not isinstance(content, list) or not content:
                   continue
 
-              full_text = (article.get("title", "") + " " + " ".join(content)).lower()
-              art_id = article.get("id")
-              art_title = article.get("title", "")[:40]
+              extra_fields = [
+                  str(article.get("title", "")),
+                  str(article.get("summary", "")),
+                  str(article.get("description", "")),
+                  str(article.get("category", "")),
+              ]
+              full_text = (" ".join(extra_fields) + " " + " ".join(str(x) for x in content)).lower()
 
-              if any(kw in full_text for kw in keywords):
-                  content[-1] = f"{content[-1]} (المصدر: {source_url})"
-                  updated_count += 1
-                  print(f"✅ تم تحديث الخبر #{art_id}: {art_title}...")
+              art_id = article.get("id")
+              art_title = str(article.get("title", ""))[:45]
+
+              matched_source = None
+              for src in sources_config:
+                  if any(kw.lower() in full_text for kw in src["keywords"]):
+                      matched_source = src
+                      break
+
+              if not matched_source:
+                  unmatched_count += 1
+                  print(f"⚠️ لم يُحدَّد مصدر واضح للخبر #{art_id}: {art_title}...")
+                  continue
+
+              source_url = matched_source["url"]
+              source_name = matched_source["name"]
+              last_line = str(content[-1])
+
+              if source_url in last_line:
+                  print(f"✔️ الخبر #{art_id} يحتوي بالفعل على رابط ({source_name})")
+                  continue
+
+              if "المصدر:" in last_line:
+                  content[-1] = re.sub(
+                      r"\(?\s*المصدر:\s*[^)\n]*\)?",
+                      f"(المصدر: {source_url})",
+                      last_line,
+                  ).strip()
+                  if source_url not in content[-1]:
+                      content[-1] = f"{content[-1]} (المصدر: {source_url})"
               else:
-                  print(f"⏭️ تم تخطي الخبر #{art_id} (لا يذكر سكاي سبورتس)")
+                  content[-1] = f"{last_line} (المصدر: {source_url})"
+
+              updated_count += 1
+              print(f"✅ الخبر #{art_id} -> المصدر: {source_name} | تم التحديث")
 
           with open("news.json", "w", encoding="utf-8") as f:
               json.dump(data, f, ensure_ascii=False, indent=2)
               f.write("\n")
 
-          print(f"\nالنتيجة النهائية: تم تحديث {updated_count} خبراً.")
+          print(f"\nملخص التنفيذ: تم تحديث {updated_count} خبراً، ولم يُعرف مصدر {unmatched_count} خبراً.")
           EOF
 
       - name: حفظ التعديلات
         run: |
           git config user.name "news-bot"
-          git config user.email "news-bot@https://github.com"
+          git config user.email "news-bot@users.noreply.github.com"
           git add news.json
-          git diff --staged --quiet || git commit -m "Add verified Sky Sports source links to old articles"
+          git diff --staged --quiet || git commit -m "Auto-detect news sources and append source links"
           git push origin "HEAD:${GITHUB_REF_NAME}"
