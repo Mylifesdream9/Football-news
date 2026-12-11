@@ -35,7 +35,6 @@ on:
         description: "رابط صورة الخبر (اختياري) — تُحفظ تلقائيًا باسم images/news-<id>.jpg"
         required: false
         type: string
-       default:
       source_url:
         description: "رابط المصدر الأصلي للخبر (اختياري)"
         required: false
