@@ -1,0 +1,27 @@
+name: توليد الصفحات الثابتة لكل الأخبار (تشغيل لمرة واحدة)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    steps:
+      - name: سحب المستودع
+        uses: actions/checkout@v4
+
+      - name: توليد صفحات news/ وخريطة الموقع و RSS
+        run: python3 publish_news.py --backfill
+        env:
+          DRY_RUN: "false"
+
+      - name: حفظ النتائج
+        run: |
+          git config user.name "news-bot"
+          git config user.email "news-bot@users.noreply.github.com"
+          git add news/ sitemap.xml feed.xml news.json
+          git diff --staged --quiet || git commit -m "Generate static article pages, clean sitemap and RSS"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
